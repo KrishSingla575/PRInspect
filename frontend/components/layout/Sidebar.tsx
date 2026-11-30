@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { NavLink } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
 import {
   Activity,
   ChevronDown,
@@ -34,13 +34,13 @@ type GitHubConnectionStatus = {
 }
 
 export default function Sidebar({ open, onNavigate }: SidebarProps) {
+  const location = useLocation()
   const [githubStatus, setGithubStatus] = useState<GitHubConnectionStatus>({ connected: false })
   const [reviewsCount, setReviewsCount] = useState<number>(0)
 
-  useEffect(() => {
+  const refreshSidebar = useCallback(() => {
     let active = true
 
-    // Check GitHub connection status
     apiRequest<GitHubConnectionStatus>('/api/github/connection')
       .then((res) => {
         if (active) setGithubStatus(res)
@@ -49,7 +49,6 @@ export default function Sidebar({ open, onNavigate }: SidebarProps) {
         if (active) setGithubStatus({ connected: false })
       })
 
-    // Fetch review count
     listAllReviews()
       .then((res) => {
         if (active) setReviewsCount(res.reviews?.length || 0)
@@ -62,6 +61,18 @@ export default function Sidebar({ open, onNavigate }: SidebarProps) {
       active = false
     }
   }, [])
+
+  useEffect(() => {
+    return refreshSidebar()
+  }, [location.pathname, refreshSidebar])
+
+  useEffect(() => {
+    const onRefresh = () => {
+      refreshSidebar()
+    }
+    window.addEventListener('prinspect:refresh-sidebar', onRefresh)
+    return () => window.removeEventListener('prinspect:refresh-sidebar', onRefresh)
+  }, [refreshSidebar])
 
   return (
     <aside

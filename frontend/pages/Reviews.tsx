@@ -154,6 +154,7 @@ export default function ReviewsPage() {
       const result = await triggerPullRequestReview(selectedPullRequest.id, diff || undefined)
       setReview(result.review)
       setFindings(result.findings.map(mapFindingRecordToFinding))
+      window.dispatchEvent(new Event('prinspect:refresh-sidebar'))
     } catch (cause) {
       setReviewError(cause instanceof Error ? cause.message : 'Failed to generate review')
     } finally {

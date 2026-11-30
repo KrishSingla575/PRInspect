@@ -93,7 +93,7 @@ test('repository selection and pull request review UI use the GitHub API contrac
   await user.page.goto('/reviews')
   await user.page.getByRole('button', { name: /Add review panel/ }).click()
   await expect(user.page.getByRole('heading', { name: 'Add review panel' })).toBeVisible()
-  await expect(user.page.getByText('src/review.ts')).toBeVisible()
+  await expect(user.page.getByText('src/review.ts · modified')).toBeVisible()
   await expect(user.page.getByText('safe rendered diff')).toBeVisible()
 
   const startReviewBtn = user.page.getByRole('button', { name: /Start a review/ })
