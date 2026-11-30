@@ -147,8 +147,18 @@ router.get('/installations/callback', async (c) => {
 router.post('/installations/start', requireAuth, async (c) => {
   if (!c.env.GITHUB_APP_CLIENT_ID || !c.env.GITHUB_APP_SLUG) return jsonError(c, 'GitHub App is not configured', 503)
   const userId = c.get('auth').userId
+  const body = await c.req.json().catch(() => ({})) as { mode?: unknown }
+  const mode = body?.mode === 'authorize' ? 'authorize' : 'install'
   try {
     const state = await createOAuthState(c.env, userId)
+    if (mode === 'authorize') {
+      const callbackUrl = `${new URL(c.req.url).origin}/api/github/installations/callback`
+      const authorizeUrl = new URL('https://github.com/login/oauth/authorize')
+      authorizeUrl.searchParams.set('client_id', c.env.GITHUB_APP_CLIENT_ID)
+      authorizeUrl.searchParams.set('redirect_uri', callbackUrl)
+      authorizeUrl.searchParams.set('state', state)
+      return c.json({ url: authorizeUrl.toString() })
+    }
     const installUrl = new URL(`https://github.com/apps/${encodeURIComponent(c.env.GITHUB_APP_SLUG)}/installations/new`)
     installUrl.searchParams.set('state', state)
     return c.json({ url: installUrl.toString() })

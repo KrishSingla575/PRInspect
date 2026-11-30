@@ -66,12 +66,15 @@ export default function RepositoriesPage() {
     setSearchParams(next, { replace: true })
   }, [searchParams, setSearchParams])
 
-  async function connect() {
+  async function connect(mode: 'install' | 'authorize' = 'install') {
     setConnecting(true)
     setError(null)
     setNotice(null)
     try {
-      const result = await apiRequest<{ url: string }>('/api/github/installations/start', { method: 'POST' })
+      const result = await apiRequest<{ url: string }>('/api/github/installations/start', {
+        method: 'POST',
+        body: JSON.stringify({ mode }),
+      })
       try {
         if (window.top && window.top !== window) {
           window.top.location.href = result.url
@@ -125,7 +128,7 @@ export default function RepositoriesPage() {
         </div>
       )}
 
-      <AddRepository connected={connected} connecting={connecting} availableRepositories={available} addingRepositoryId={addingRepositoryId} error={error} onConnect={() => void connect()} onAddRepository={(id) => void addRepository(id)} />
+      <AddRepository connected={connected} connecting={connecting} availableRepositories={available} addingRepositoryId={addingRepositoryId} error={error} onConnect={() => void connect('install')} onAuthorize={() => void connect('authorize')} onAddRepository={(id) => void addRepository(id)} />
 
       <section className="space-y-3" aria-labelledby="connected-repositories-title">
         <div>
