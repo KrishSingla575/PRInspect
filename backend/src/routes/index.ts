@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { requireAuth } from '../middleware/auth.middleware.js'
 import type { AuthContext } from '../middleware/auth.middleware.js'
 import githubRoutes from './github.routes.js'
+import reviewsRoutes from './reviews.routes.js'
 
 const routes = new Hono<AuthContext>()
 
@@ -12,5 +13,6 @@ routes.get('/api/me', requireAuth, (c) => {
 })
 
 routes.route('/api/github', githubRoutes)
+routes.route('/api/reviews', reviewsRoutes)
 
 export default routes

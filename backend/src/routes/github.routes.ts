@@ -23,14 +23,14 @@ import { githubRecords, stableRecordId, type RecordEnvelope } from '../services/
 import { claimWebhookDelivery, completeWebhookDelivery, releaseWebhookDelivery } from '../services/github-webhook-delivery.service.js'
 import type { Env } from '../../../worker.js'
 
-type GitHubConnection = {
+export type GitHubConnection = {
   installationId: string
   accountLogin: string
   accountType: 'User' | 'Organization'
   status: 'connected' | 'suspended' | 'disconnected'
   connectedAt: string
 }
-type RepositoryData = {
+export type RepositoryData = {
   githubRepositoryId: string
   owner: string
   name: string
@@ -40,7 +40,7 @@ type RepositoryData = {
   defaultBranch: string
   selected: boolean
 }
-type PullRequestData = {
+export type PullRequestData = {
   repositoryId: string
   githubPullRequestId: string
   number: number
@@ -57,7 +57,7 @@ type PullRequestData = {
 const router = new Hono<AuthContext>()
 const connectionRecordId = (userId: string) => stableRecordId('ghc', userId)
 
-function jsonError(c: { json: (body: Record<string, unknown>, status?: number) => Response }, message: string, status = 500) {
+export function jsonError(c: { json: (body: Record<string, unknown>, status?: number) => Response }, message: string, status = 500) {
   return c.json({ error: message }, status)
 }
 
@@ -275,7 +275,7 @@ router.get('/repositories/:recordId/pull-requests', requireAuth, async (c) => {
   }
 })
 
-async function ownedPullRequest(c: Context<AuthContext>) {
+export async function ownedPullRequest(c: Context<AuthContext>) {
   const userId = c.get('auth').userId
   const records = githubRecords(c.env, userId, c.req.raw.signal)
   const recordId = c.req.param('recordId')
