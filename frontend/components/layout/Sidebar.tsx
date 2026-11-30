@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import {
   Activity,
@@ -9,6 +10,8 @@ import {
   Settings2,
   ShieldCheck,
 } from 'lucide-react'
+import { apiRequest } from '../../services/api'
+import { listAllReviews } from '../../services/reviews'
 
 const links = [
   { to: '/home', label: 'Overview', icon: LayoutDashboard, end: true },
@@ -22,10 +25,49 @@ interface SidebarProps {
   onNavigate: () => void
 }
 
+type GitHubConnectionStatus = {
+  connected: boolean
+  account?: {
+    accountLogin: string
+    accountType?: string
+  } | null
+}
+
 export default function Sidebar({ open, onNavigate }: SidebarProps) {
+  const [githubStatus, setGithubStatus] = useState<GitHubConnectionStatus>({ connected: false })
+  const [reviewsCount, setReviewsCount] = useState<number>(0)
+
+  useEffect(() => {
+    let active = true
+
+    // Check GitHub connection status
+    apiRequest<GitHubConnectionStatus>('/api/github/connection')
+      .then((res) => {
+        if (active) setGithubStatus(res)
+      })
+      .catch(() => {
+        if (active) setGithubStatus({ connected: false })
+      })
+
+    // Fetch review count
+    listAllReviews()
+      .then((res) => {
+        if (active) setReviewsCount(res.reviews?.length || 0)
+      })
+      .catch(() => {
+        if (active) setReviewsCount(0)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-50 flex w-[260px] flex-col border-r border-white/[0.07] bg-[#0d1016] transition-transform duration-200 lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}
+      className={`fixed inset-y-0 left-0 z-50 flex w-[260px] flex-col border-r border-white/[0.07] bg-[#0d1016] transition-transform duration-200 lg:translate-x-0 ${
+        open ? 'translate-x-0' : '-translate-x-full'
+      }`}
     >
       <div className="flex h-[72px] items-center justify-between border-b border-white/[0.07] px-5">
         <NavLink to="/home" onClick={onNavigate} className="flex items-center gap-3">
@@ -34,7 +76,9 @@ export default function Sidebar({ open, onNavigate }: SidebarProps) {
           </span>
           <span>
             <span className="block text-[15px] font-semibold tracking-tight text-white">PRInspect</span>
-            <span className="mt-0.5 block text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500">Code review workspace</span>
+            <span className="mt-0.5 block text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500">
+              Code review workspace
+            </span>
           </span>
         </NavLink>
         <button
@@ -65,7 +109,11 @@ export default function Sidebar({ open, onNavigate }: SidebarProps) {
             >
               <Icon size={17} strokeWidth={1.8} className="shrink-0 opacity-90" />
               <span className="flex-1">{label}</span>
-              {label === 'Reviews' && <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-500">0</span>}
+              {label === 'Reviews' && reviewsCount > 0 && (
+                <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300">
+                  {reviewsCount}
+                </span>
+              )}
             </NavLink>
           ))}
         </nav>
@@ -73,26 +121,46 @@ export default function Sidebar({ open, onNavigate }: SidebarProps) {
 
       <div className="mt-8 px-3">
         <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-600">System</p>
-        <div className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-slate-500">
-          <Activity size={17} strokeWidth={1.8} />
+        <div className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] text-slate-400">
+          <Activity size={17} strokeWidth={1.8} className="text-emerald-400" />
           <span>Review engine</span>
-          <span className="ml-auto flex items-center gap-1.5 text-[10px] text-slate-500">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" /> Setup pending
+          <span className="ml-auto flex items-center gap-1.5 text-[10px] font-medium text-emerald-400">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Operational
           </span>
         </div>
       </div>
 
       <div className="mt-auto border-t border-white/[0.07] p-3">
-        <a href="mailto:support@prinspect.dev" className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-[12px] text-slate-500 transition hover:bg-white/[0.045] hover:text-slate-200">
+        <a
+          href="mailto:support@prinspect.dev"
+          className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-[12px] text-slate-500 transition hover:bg-white/[0.045] hover:text-slate-200"
+        >
           <CircleHelp size={16} /> Help and feedback
         </a>
         <div className="mt-2 flex items-center gap-3 rounded-lg border border-white/[0.06] bg-white/[0.025] p-3">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-700/70 text-[11px] font-semibold text-slate-300">PR</span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-xs font-medium text-slate-200">Personal workspace</span>
-            <span className="mt-0.5 block truncate text-[10px] text-slate-500">GitHub not connected</span>
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-700/70 text-[11px] font-semibold text-slate-300">
+            PR
           </span>
-          <GitBranch size={14} className="text-slate-600" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-xs font-medium text-slate-200">
+              {githubStatus.connected && githubStatus.account?.accountLogin
+                ? `@${githubStatus.account.accountLogin}`
+                : 'Personal workspace'}
+            </span>
+            <span
+              className={`mt-0.5 flex items-center gap-1.5 truncate text-[10px] font-medium ${
+                githubStatus.connected ? 'text-emerald-400' : 'text-slate-500'
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  githubStatus.connected ? 'bg-emerald-400' : 'bg-slate-500'
+                }`}
+              />
+              {githubStatus.connected ? 'GitHub connected' : 'GitHub not connected'}
+            </span>
+          </span>
+          <GitBranch size={14} className={githubStatus.connected ? 'text-emerald-400' : 'text-slate-600'} />
         </div>
       </div>
     </aside>

@@ -47,7 +47,12 @@ export default function RepositoriesPage() {
     setError(null)
     try {
       const result = await apiRequest<{ url: string }>('/api/github/installations/start', { method: 'POST' })
-      window.location.assign(result.url)
+      if (window.top && window.top !== window) {
+        window.top.location.href = result.url
+      } else {
+        window.location.href = result.url
+      }
+      window.setTimeout(() => setConnecting(false), 6000)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not start GitHub authorization')
       setConnecting(false)
