@@ -52,6 +52,38 @@ test('repository selection and pull request review UI use the GitHub API contrac
     }
   })
 
+  await user.page.route('**/api/reviews/**', async (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const method = request.method()
+    if (path === '/api/reviews/pull-request/ghp_test' && method === 'GET') {
+      await route.fulfill({ json: { review: null, findings: [] } })
+    } else if (path === '/api/reviews/pull-request/ghp_test' && method === 'POST') {
+      await route.fulfill({
+        json: {
+          review: {
+            recordId: 'rev_1',
+            createdBy: 'octo',
+            data: {
+              repositoryId: 'ghr_test',
+              pullRequestId: 'ghp_test',
+              status: 'completed',
+              summary: 'Review Completed: Clean code change',
+              totalFindings: 0,
+              criticalCount: 0,
+              highCount: 0,
+              mediumCount: 0,
+              lowCount: 0,
+            },
+          },
+          findings: [],
+        },
+      })
+    } else {
+      await route.fulfill({ status: 200, json: { reviews: [] } })
+    }
+  })
+
   await user.page.goto('/repositories')
   await expect(user.page.getByText('octo/prinspect')).toBeVisible()
   await user.page.getByRole('button', { name: 'Add', exact: true }).click()
@@ -63,4 +95,9 @@ test('repository selection and pull request review UI use the GitHub API contrac
   await expect(user.page.getByRole('heading', { name: 'Add review panel' })).toBeVisible()
   await expect(user.page.getByText('src/review.ts')).toBeVisible()
   await expect(user.page.getByText('safe rendered diff')).toBeVisible()
+
+  const startReviewBtn = user.page.getByRole('button', { name: /Start a review/ })
+  await expect(startReviewBtn).toBeVisible()
+  await startReviewBtn.click()
+  await expect(user.page.getByText('Clean code review')).toBeVisible()
 })

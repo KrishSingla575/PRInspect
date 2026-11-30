@@ -81,12 +81,24 @@ router.post('/pull-request/:recordId', requireAuth, async (c) => {
       return jsonError(c, 'Pull request not found or not connected', 404)
     }
 
-    const token = await createInstallationToken(c.env, owned.connection.connection.data.installationId)
-    const { owner, name } = owned.repository.data
-    const prNumber = owned.pullRequest.data.number
+    let diff = ''
+    try {
+      const body = (await c.req.json().catch(() => null)) as { diff?: string } | null
+      if (body?.diff && typeof body.diff === 'string') {
+        diff = body.diff
+      }
+    } catch {
+      // Body parsing optional
+    }
 
-    // Fetch pull request diff from GitHub
-    const diff = await fetchPullRequestDiff(token, owner, name, prNumber)
+    if (!diff) {
+      const token = await createInstallationToken(c.env, owned.connection.connection.data.installationId)
+      const { owner, name } = owned.repository.data
+      const prNumber = owned.pullRequest.data.number
+
+      // Fetch pull request diff from GitHub
+      diff = await fetchPullRequestDiff(token, owner, name, prNumber)
+    }
 
     // Run AI / rule code review analysis
     const analysis = analyzeDiff(diff, {

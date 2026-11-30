@@ -56,9 +56,10 @@ export async function fetchReviewForPullRequest(pullRequestId: string): Promise<
   return apiRequest<ReviewResponse>(`/api/reviews/pull-request/${encodeURIComponent(pullRequestId)}`)
 }
 
-export async function triggerPullRequestReview(pullRequestId: string): Promise<ReviewResponse> {
+export async function triggerPullRequestReview(pullRequestId: string, diff?: string): Promise<ReviewResponse> {
   return apiRequest<ReviewResponse>(`/api/reviews/pull-request/${encodeURIComponent(pullRequestId)}`, {
     method: 'POST',
+    body: diff ? JSON.stringify({ diff }) : undefined,
   })
 }
 

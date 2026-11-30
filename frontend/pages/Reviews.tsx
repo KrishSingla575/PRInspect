@@ -151,7 +151,7 @@ export default function ReviewsPage() {
     setReviewError(null)
 
     try {
-      const result = await triggerPullRequestReview(selectedPullRequest.id)
+      const result = await triggerPullRequestReview(selectedPullRequest.id, diff || undefined)
       setReview(result.review)
       setFindings(result.findings.map(mapFindingRecordToFinding))
     } catch (cause) {
