@@ -149,23 +149,54 @@ export async function verifyAuthorizedInstallation(
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code }),
   })
-  const tokenResult = await response.json() as { access_token?: string }
-  if (!response.ok || !tokenResult.access_token) throw new Error('GitHub authorization code exchange failed')
+  const tokenResult = await response.json() as { access_token?: string; token_type?: string }
+  if (!response.ok || !tokenResult.access_token) {
+    console.error('[github] token exchange failed, response ok:', response.ok, 'has token:', Boolean(tokenResult.access_token))
+    throw new Error('GitHub authorization code exchange failed')
+  }
 
   const userToken = tokenResult.access_token
   const user = await githubFetch<GitHubUser>('/user', userToken)
-  let page = 1
-  const matchingInstallations: Array<{ id: number; app_id: number; account: { login: string; type: string } }> = []
-  while (page <= 100) {
-    const installations = await githubFetch<{ total_count: number; installations: Array<{ id: number; app_id: number; account: { login: string; type: string } }> }>(
-      `/user/installations?per_page=100&page=${page}`,
-      userToken,
-    )
-    matchingInstallations.push(...installations.installations.filter((item) => String(item.app_id) === appId))
-    if (requestedInstallationId && matchingInstallations.some((item) => String(item.id) === requestedInstallationId)) break
-    if (installations.installations.length < 100 || page * 100 >= installations.total_count) break
-    page++
+  console.error(`[github] token exchange ok, user: ${user.login}`)
+
+  // Try user-to-server installations first (requires "Request user authorization" enabled on the app)
+  let matchingInstallations: Array<{ id: number; app_id: number; account: { login: string; type: string } }> = []
+  try {
+    let page = 1
+    while (page <= 100) {
+      const installations = await githubFetch<{ total_count: number; installations: Array<{ id: number; app_id: number; account: { login: string; type: string } }> }>(
+        `/user/installations?per_page=100&page=${page}`,
+        userToken,
+      )
+      matchingInstallations.push(...installations.installations.filter((item) => String(item.app_id) === appId))
+      if (requestedInstallationId && matchingInstallations.some((item) => String(item.id) === requestedInstallationId)) break
+      if (installations.installations.length < 100 || page * 100 >= installations.total_count) break
+      page++
+    }
+    console.error(`[github] user installations found: ${matchingInstallations.length}`)
+  } catch (err) {
+    // User token may not have app installation scope (OAuth authorize without "Request user authorization" enabled).
+    // Fall back to App JWT: list all app installations and find one whose account matches the user's login.
+    console.error('[github] user/installations failed, falling back to app JWT lookup:', err instanceof Error ? err.message : String(err))
+    const appToken = await appJwt(env)
+    let page = 1
+    while (page <= 100) {
+      const installations = await githubFetch<{ total_count: number; installations: Array<{ id: number; app_id: number; account: { login: string; type: string } }> }>(
+        `/app/installations?per_page=100&page=${page}`,
+        appToken,
+      )
+      matchingInstallations.push(
+        ...installations.installations.filter(
+          (item) => item.account.login.toLowerCase() === user.login.toLowerCase(),
+        ),
+      )
+      if (requestedInstallationId && matchingInstallations.some((item) => String(item.id) === requestedInstallationId)) break
+      if (installations.installations.length < 100 || page * 100 >= installations.total_count) break
+      page++
+    }
+    console.error(`[github] app-jwt installation lookup found: ${matchingInstallations.length}`)
   }
+
   const matches = requestedInstallationId
     ? matchingInstallations.filter((item) => String(item.id) === requestedInstallationId)
     : matchingInstallations
@@ -173,8 +204,6 @@ export async function verifyAuthorizedInstallation(
   const match = matches[0]
   if (match) {
     const accountType = match.account.type === 'Organization' ? 'Organization' : 'User'
-    // Match app_id against trusted app configuration and keep metadata from
-    // GitHub's authenticated installations response, never query parameters.
     return { installationId: String(match.id), accountLogin: match.account.login || user.login, accountType }
   }
   throw new Error('The GitHub installation was not found for the authorizing account')
