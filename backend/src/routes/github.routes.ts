@@ -135,7 +135,8 @@ router.get('/installations/callback', async (c) => {
     return c.redirect(`${appOrigin}/repositories?github=invalid_callback`)
   }
   try {
-    const metadata = await verifyAuthorizedInstallation(c.env, code, installationId)
+    const callbackUrl = `${appOrigin}/api/github/installations/callback`
+    const metadata = await verifyAuthorizedInstallation(c.env, code, installationId, callbackUrl)
     await connectionFromCallback(c.env, userId, metadata.installationId, metadata)
     return c.redirect(`${appOrigin}/repositories?github=connected`)
   } catch {

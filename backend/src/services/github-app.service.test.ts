@@ -59,12 +59,32 @@ describe('GitHub App service', () => {
       .mockResolvedValueOnce(jsonResponse({ id: 71, login: 'krish' }))
       .mockResolvedValueOnce(jsonResponse({ total_count: 1, installations: [{ id: 9001, app_id: 77, account: { login: 'my-org', type: 'Organization' } }] }))
     vi.stubGlobal('fetch', fetchMock)
-    const result = await verifyAuthorizedInstallation({ GITHUB_APP_ID: '77', GITHUB_APP_CLIENT_ID: 'client', GITHUB_APP_CLIENT_SECRET: 'client-secret' } as Env, 'oauth-code', '9001')
+    const callbackUrl = 'https://prinspect-ds.app.space/api/github/installations/callback'
+    const result = await verifyAuthorizedInstallation({ GITHUB_APP_ID: '77', GITHUB_APP_CLIENT_ID: 'client', GITHUB_APP_CLIENT_SECRET: 'client-secret' } as Env, 'oauth-code', '9001', callbackUrl)
     expect(result).toEqual({ installationId: '9001', accountLogin: 'my-org', accountType: 'Organization' })
     expect(fetchMock.mock.calls[0]?.[0]).toBe('https://github.com/login/oauth/access_token')
+    expect(new URLSearchParams(String(fetchMock.mock.calls[0]?.[1]?.body)).get('redirect_uri')).toBe(callbackUrl)
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('Content-Type')).toBe('application/x-www-form-urlencoded')
     expect(fetchMock.mock.calls[1]?.[0]).toBe('https://api.github.com/user')
     expect(fetchMock.mock.calls[2]?.[0]).toBe('https://api.github.com/user/installations?per_page=100&page=1')
     expect(JSON.stringify(fetchMock.mock.calls)).not.toContain('temporary-user-token')
+  })
+
+  it('falls back to the requested installation from this app when user installations return no matches', async () => {
+    const generated = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify'])
+    const privateKey = toPem(await crypto.subtle.exportKey('pkcs8', generated.privateKey))
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ access_token: 'temporary-user-token' }))
+      .mockResolvedValueOnce(jsonResponse({ id: 71, login: 'krish' }))
+      .mockResolvedValueOnce(jsonResponse({ total_count: 0, installations: [] }))
+      .mockResolvedValueOnce(jsonResponse({ total_count: 2, installations: [
+        { id: 9001, app_id: 77, account: { login: 'my-org', type: 'Organization' } },
+        { id: 9002, app_id: 88, account: { login: 'krish', type: 'User' } },
+      ] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const result = await verifyAuthorizedInstallation({ GITHUB_APP_ID: '77', GITHUB_APP_CLIENT_ID: 'client', GITHUB_APP_CLIENT_SECRET: 'secret', GITHUB_APP_PRIVATE_KEY: privateKey } as Env, 'code', '9001')
+    expect(result).toEqual({ installationId: '9001', accountLogin: 'my-org', accountType: 'Organization' })
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('https://api.github.com/app/installations?per_page=100&page=1')
   })
 
   it('rejects an installation that is not present in the authorizing user account', async () => {
