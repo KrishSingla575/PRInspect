@@ -1,4 +1,4 @@
-const RELOAD_KEY = 'deepspace:reloaded-for-stale-chunk'
+const RELOAD_KEY = 'prinspect:reloaded-for-stale-chunk'
 
 interface RouterState {
   initialized: boolean

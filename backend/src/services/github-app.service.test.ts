@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Env } from '../../../worker.js'
+import type { Env } from '../types/env.js'
 import {
   createInstallationToken,
   GitHubConfigurationError,

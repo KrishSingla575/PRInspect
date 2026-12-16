@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { signOut, useUser } from 'deepspace'
+import { signOut, useUser } from '../../../components/auth/AuthContext'
 import { Bell, GitBranch, KeyRound, LogOut, Unplug, UserRound } from 'lucide-react'
 import { apiRequest } from '../../../services/api'
 
@@ -53,7 +53,7 @@ export default function SettingsPage() {
       <section className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#10141b]">
         <div className="flex items-center gap-3 border-b border-white/[0.06] px-5 py-4">
           <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-400/10 text-indigo-300"><UserRound size={17} /></span>
-          <div><h3 className="text-sm font-semibold text-slate-100">Account</h3><p className="mt-1 text-xs text-slate-500">Your DeepSpace sign-in profile.</p></div>
+          <div><h3 className="text-sm font-semibold text-slate-100">Account</h3><p className="mt-1 text-xs text-slate-500">Your account sign-in profile.</p></div>
         </div>
         <dl className="grid gap-5 p-5 sm:grid-cols-2">
           <div><dt className="text-[11px] font-medium uppercase tracking-wide text-slate-600">Name</dt><dd className="mt-2 text-sm text-slate-200">{user?.name ?? 'Not set'}</dd></div>

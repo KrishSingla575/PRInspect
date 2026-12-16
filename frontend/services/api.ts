@@ -1,6 +1,6 @@
-import { getAuthToken } from 'deepspace'
+import { getAuthToken } from '../components/auth/AuthContext'
 
-/** Same-origin API helper for frontend calls to the DeepSpace Worker. */
+/** Same-origin API helper for frontend calls to the backend API. */
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const token = await getAuthToken()
   const headers = new Headers(init?.headers)

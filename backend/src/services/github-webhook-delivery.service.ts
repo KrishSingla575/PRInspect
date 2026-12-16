@@ -1,30 +1,39 @@
-import type { Env } from '../../../worker.js'
+import type { Env } from '../types/env.js'
 
-function deliveryRoom(env: Env): DurableObjectStub {
-  const id = env.GITHUB_WEBHOOK_DELIVERIES.idFromName(`app:${env.DEEPSPACE_APP_ID}:github-webhook-deliveries`)
-  return env.GITHUB_WEBHOOK_DELIVERIES.get(id)
+type DeliveryEntry = {
+  status: 'processing' | 'completed'
+  leaseId?: string
+  expiresAt: number
 }
 
-async function post(env: Env, path: string, body: Record<string, string>): Promise<Record<string, unknown>> {
-  const response = await deliveryRoom(env).fetch(`https://internal${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!response.ok) throw new Error('GitHub webhook delivery storage failed')
-  return await response.json() as Record<string, unknown>
+const LEASE_TTL_MS = 5 * 60_000
+const deliveries = new Map<string, DeliveryEntry>()
+
+/**
+ * Deduplicates signed GitHub webhook deliveries by `X-GitHub-Delivery` ID.
+ * For multi-instance production deployments, back this with Redis or a unique table index.
+ */
+export async function claimWebhookDelivery(_env: Env, deliveryId: string): Promise<string | null> {
+  const now = Date.now()
+  const existing = deliveries.get(deliveryId)
+  if (existing && (existing.status === 'completed' || existing.expiresAt > now)) {
+    return null
+  }
+  const leaseId = crypto.randomUUID()
+  deliveries.set(deliveryId, { status: 'processing', leaseId, expiresAt: now + LEASE_TTL_MS })
+  return leaseId
 }
 
-export async function claimWebhookDelivery(env: Env, deliveryId: string): Promise<string | null> {
-  const result = await post(env, '/claim', { deliveryId })
-  return result.claimed === true && typeof result.leaseId === 'string' ? result.leaseId : null
+export async function completeWebhookDelivery(_env: Env, deliveryId: string, leaseId: string): Promise<boolean> {
+  const existing = deliveries.get(deliveryId)
+  if (!existing || existing.status !== 'processing' || existing.leaseId !== leaseId) return false
+  deliveries.set(deliveryId, { status: 'completed', expiresAt: Number.MAX_SAFE_INTEGER })
+  return true
 }
 
-export async function completeWebhookDelivery(env: Env, deliveryId: string, leaseId: string): Promise<boolean> {
-  const result = await post(env, '/complete', { deliveryId, leaseId })
-  return result.completed === true
-}
-
-export async function releaseWebhookDelivery(env: Env, deliveryId: string, leaseId: string): Promise<void> {
-  await post(env, '/release', { deliveryId, leaseId })
+export async function releaseWebhookDelivery(_env: Env, deliveryId: string, leaseId: string): Promise<void> {
+  const existing = deliveries.get(deliveryId)
+  if (existing && existing.status === 'processing' && existing.leaseId === leaseId) {
+    deliveries.delete(deliveryId)
+  }
 }

@@ -1,6 +1,5 @@
 import { Hono } from 'hono'
 import type { Context } from 'hono'
-import { createUserToolExecutor } from 'deepspace/worker'
 import type { AuthContext } from '../middleware/auth.middleware.js'
 import { requireAuth } from '../middleware/auth.middleware.js'
 import {
@@ -19,9 +18,9 @@ import {
   type GitHubRepository,
 } from '../services/github-app.service.js'
 import { consumeOAuthState, createOAuthState } from '../services/github-oauth-state.service.js'
-import { githubRecords, stableRecordId, type RecordEnvelope } from '../services/github-records.service.js'
+import { findRecordsByField, githubRecords, stableRecordId, type RecordEnvelope } from '../services/github-records.service.js'
 import { claimWebhookDelivery, completeWebhookDelivery, releaseWebhookDelivery } from '../services/github-webhook-delivery.service.js'
-import type { Env } from '../../../worker.js'
+import type { Env } from '../types/env.js'
 
 export type GitHubConnection = {
   installationId: string
@@ -370,14 +369,8 @@ router.post('/webhook', async (c) => {
     const installationId = payload.installation?.id
     if (!installationId) return jsonError(c, 'Missing installation id', 400)
 
-    // The webhook has no end-user JWT. The verified app owner can locate rows;
-    // each mutation is then executed as that row's creator, preserving own RBAC.
-    const admin = createUserToolExecutor(c.env, c.env.OWNER_USER_ID, c.req.raw.signal)
-    const query = await admin('records.query', { collection: 'github_connections', where: { installationId: String(installationId) }, limit: 500 }) as {
-      success?: boolean; data?: { records?: Array<RecordEnvelope<GitHubConnection>> }
-    }
-    if (!query.success) return jsonError(c, 'Could not process installation event', 500)
-    for (const connection of query.data?.records ?? []) {
+    const connections = await findRecordsByField<GitHubConnection>('github_connections', 'installationId', String(installationId))
+    for (const connection of connections) {
       const userRecords = githubRecords(c.env, connection.createdBy, c.req.raw.signal)
       if (event === 'installation' && (payload.action === 'deleted' || payload.action === 'suspend' || payload.action === 'unsuspend')) {
         const status: GitHubConnection['status'] = payload.action === 'deleted' ? 'disconnected' : payload.action === 'suspend' ? 'suspended' : 'connected'

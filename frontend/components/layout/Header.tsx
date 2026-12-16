@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AuthOverlay, signOut, useAuthProfileReady } from 'deepspace'
+import { AuthOverlay, signOut, useAuthProfileReady } from '../auth/AuthContext'
 import { Bell, ChevronDown, LogOut, Menu, Search, Command } from 'lucide-react'
 import {
   DropdownMenu,

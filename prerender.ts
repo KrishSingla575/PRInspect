@@ -56,9 +56,7 @@ interface Entry {
  * the place to override it once a custom domain is attached.
  */
 function siteOrigin(): string {
-  if (process.env.DEEPSPACE_SITE_ORIGIN) return process.env.DEEPSPACE_SITE_ORIGIN
-  const name = /^name\s*=\s*"([^"]+)"/m.exec(readFileSync(join(appDir, 'wrangler.toml'), 'utf8'))?.[1]
-  return name ? `https://${name}.app.space` : 'http://localhost'
+  return process.env.SITE_ORIGIN || process.env.DEEPSPACE_SITE_ORIGIN || 'http://localhost:5173'
 }
 
 export function prerender(): Plugin {
@@ -148,9 +146,6 @@ export function prerender(): Plugin {
         // <Seo>. A page-level exclusion must also stay out of the sitemap.
         if (noindex) page = withNoindexMeta(page)
         if (!hasNoindexMeta(page)) indexableRoutes.push(route)
-        if (page.includes('__DEEPSPACE_APP_ID__')) {
-          throw new Error(`[prerender] ${route} contains the literal __DEEPSPACE_APP_ID__; the deploy would refuse it.`)
-        }
         const file = join(clientDir, route === '/' ? 'index.html' : `${route.slice(1)}.html`)
         // `/legal/privacy` → legal/privacy.html; writeFileSync does not create the folder.
         mkdirSync(dirname(file), { recursive: true })

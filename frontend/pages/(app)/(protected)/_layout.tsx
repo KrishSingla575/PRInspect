@@ -15,7 +15,7 @@
 
 import { useState } from 'react'
 import { Link, Outlet } from 'react-router-dom'
-import { AuthGate, AuthOverlay } from 'deepspace'
+import { AuthGate, AuthOverlay } from '../../../components/auth/AuthContext'
 import { Button } from '@/components/ui'
 
 export default function ProtectedLayout() {

@@ -10,7 +10,7 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "types": ["@cloudflare/workers-types", "vite/client"],
+    "types": ["vite/client"],
     "paths": {
       "@/*": ["./src/*"],
       "@frontend/*": ["./frontend/*"],
@@ -24,7 +24,6 @@
   "include": [
     "src",
     "backend",
-    "worker.ts",
     "frontend/components",
     "frontend/pages",
     "frontend/services",

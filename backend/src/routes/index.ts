@@ -6,7 +6,7 @@ import reviewsRoutes from './reviews.routes.js'
 
 const routes = new Hono<AuthContext>()
 
-/** Identity is derived only from the server-verified DeepSpace JWT. */
+/** Identity is derived from the server-verified JWT. */
 routes.get('/api/me', requireAuth, (c) => {
   const { userId } = c.get('auth')
   return c.json({ userId })
