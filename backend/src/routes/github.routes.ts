@@ -369,7 +369,7 @@ router.post('/webhook', async (c) => {
     const installationId = payload.installation?.id
     if (!installationId) return jsonError(c, 'Missing installation id', 400)
 
-    const connections = await findRecordsByField<GitHubConnection>('github_connections', 'installationId', String(installationId))
+    const connections = await findRecordsByField<GitHubConnection>('github_connections', 'installationId', String(installationId), c.env)
     for (const connection of connections) {
       const userRecords = githubRecords(c.env, connection.createdBy, c.req.raw.signal)
       if (event === 'installation' && (payload.action === 'deleted' || payload.action === 'suspend' || payload.action === 'unsuspend')) {
