@@ -166,10 +166,3 @@ When `NODE_ENV=production` is set (`npm start`), `backend/server.ts` serves both
 - `GET / POST /api/reviews/pull-request/:recordId` — Fetch or trigger a code review for a PR
 
 ---
-
-## Author
-
-**Krish Singla**
-
-- GitHub: [KrishSingla575](https://github.com/KrishSingla575)
-- LinkedIn: [Krish Singla](https://linkedin.com/in/krish-singla575/)
