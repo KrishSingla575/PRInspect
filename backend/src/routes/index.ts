@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { requireAuth } from '../middleware/auth.middleware.js'
 import type { AuthContext } from '../middleware/auth.middleware.js'
+import authRoutes from './auth.routes.js'
 import githubRoutes from './github.routes.js'
 import reviewsRoutes from './reviews.routes.js'
 
@@ -12,6 +13,7 @@ routes.get('/api/me', requireAuth, (c) => {
   return c.json({ userId })
 })
 
+routes.route('/api/auth', authRoutes)
 routes.route('/api/github', githubRoutes)
 routes.route('/api/reviews', reviewsRoutes)
 
