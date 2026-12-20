@@ -5,6 +5,8 @@
 export interface Env {
   DATABASE_URL?: string
   AUTH_JWT_SECRET?: string
+  GEMINI_API_KEY?: string
+  GEMINI_MODEL?: string
   GITHUB_APP_ID?: string
   GITHUB_APP_CLIENT_ID?: string
   GITHUB_APP_CLIENT_SECRET?: string

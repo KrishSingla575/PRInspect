@@ -1,3 +1,5 @@
+import type { Env } from '../types/env.js'
+
 export type FindingCategory = 'bug' | 'security' | 'performance' | 'quality' | 'maintainability'
 export type FindingSeverity = 'critical' | 'high' | 'medium' | 'low'
 
@@ -329,5 +331,169 @@ export function analyzeDiff(diff: string, context?: { title?: string; descriptio
     mediumCount,
     lowCount,
     aiProvider: 'PRInspect Rule & AI Engine',
+  }
+}
+
+const VALID_CATEGORIES = new Set<FindingCategory>(['bug', 'security', 'performance', 'quality', 'maintainability'])
+const VALID_SEVERITIES = new Set<FindingSeverity>(['critical', 'high', 'medium', 'low'])
+const MAX_DIFF_CHARS = 40_000
+
+type GeminiResponse = {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{ text?: string }>
+    }
+  }>
+}
+
+type GeminiReviewPayload = {
+  summary?: string
+  findings?: Array<{
+    category?: string
+    severity?: string
+    title?: string
+    description?: string
+    filePath?: string
+    lineNumber?: number | null
+    suggestion?: string | null
+    confidence?: number
+  }>
+}
+
+function summarizeSeverityCounts(findings: AnalyzedFinding[]) {
+  let criticalCount = 0
+  let highCount = 0
+  let mediumCount = 0
+  let lowCount = 0
+  for (const finding of findings) {
+    if (finding.severity === 'critical') criticalCount++
+    else if (finding.severity === 'high') highCount++
+    else if (finding.severity === 'medium') mediumCount++
+    else lowCount++
+  }
+  return { criticalCount, highCount, mediumCount, lowCount }
+}
+
+export type CodebaseContextFile = {
+  path: string
+  content: string
+}
+
+/**
+ * Runs the built-in static rule engine and, when `GEMINI_API_KEY` is configured,
+ * enriches findings and summary using Google Gemini with full codebase context.
+ * Gracefully falls back to static rules if the API key is absent or the upstream request fails.
+ */
+export async function analyzeDiffWithAI(
+  diff: string,
+  context?: { title?: string; description?: string; files?: CodebaseContextFile[] },
+  env?: Env,
+): Promise<ReviewResult> {
+  const baseline = analyzeDiff(diff, context)
+  const envProcess = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
+  const apiKey = env?.GEMINI_API_KEY?.trim() || envProcess?.env?.GEMINI_API_KEY?.trim()
+  if (!apiKey || !diff.trim()) {
+    return baseline
+  }
+
+  const model = env?.GEMINI_MODEL?.trim() || envProcess?.env?.GEMINI_MODEL?.trim() || 'gemini-2.5-flash'
+  const truncatedDiff = diff.length > MAX_DIFF_CHARS ? `${diff.slice(0, MAX_DIFF_CHARS)}\n... [diff truncated]` : diff
+  const contextSection = context?.files?.length
+    ? [
+        '',
+        'Surrounding Codebase Context (full/head file contents for changed files — use this to verify imports, callers, types, and blast radius):',
+        ...context.files.map((file) => `--- FILE: ${file.path} ---\n${file.content}`),
+      ].join('\n')
+    : ''
+
+  const prompt = [
+    'You are a senior staff engineer performing a thorough, context-aware Pull Request code review (similar to CodeRabbit).',
+    'Analyze both the Unified Diff and the Surrounding Codebase Context below for:',
+    '1. Real bugs, edge cases, null/undefined handling, and race conditions',
+    '2. Security vulnerabilities (injection, auth bypass, XSS, secret exposure, unsafe execution)',
+    '3. Performance bottlenecks and resource leaks',
+    '4. Maintainability issues and missing test coverage / test scenarios for new behavior',
+    'Do not invent line numbers or file paths that are not in the diff.',
+    context?.title ? `PR Title: ${context.title}` : '',
+    context?.description ? `PR Description: ${context.description}` : '',
+    'Return strict JSON with this exact shape:',
+    '{"summary":"concise 2-3 sentence architectural & risk summary","findings":[{"category":"bug|security|performance|quality|maintainability","severity":"critical|high|medium|low","title":"short title","description":"clear explanation referencing surrounding code if relevant","filePath":"path/from/diff","lineNumber":123,"suggestion":"actionable fix or test scenario","confidence":0.9}]}',
+    '',
+    'Unified Diff:',
+    truncatedDiff,
+    contextSection,
+  ]
+    .filter(Boolean)
+    .join('\n')
+
+  try {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.2,
+          responseMimeType: 'application/json',
+        },
+      }),
+    })
+
+    if (!response.ok) {
+      console.warn(`[ai-review] Gemini returned HTTP ${response.status}; falling back to static rules`)
+      return baseline
+    }
+
+    const raw = (await response.json()) as GeminiResponse
+    const rawText = raw.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('').trim()
+    if (!rawText) return baseline
+
+    const parsed = JSON.parse(rawText) as GeminiReviewPayload
+    const aiFindings: AnalyzedFinding[] = []
+    for (const item of parsed.findings ?? []) {
+      if (!item.title || !item.description || !item.filePath) continue
+      const category = VALID_CATEGORIES.has(item.category as FindingCategory)
+        ? (item.category as FindingCategory)
+        : 'quality'
+      const severity = VALID_SEVERITIES.has(item.severity as FindingSeverity)
+        ? (item.severity as FindingSeverity)
+        : 'medium'
+      aiFindings.push({
+        category,
+        severity,
+        title: item.title.slice(0, 480),
+        description: item.description,
+        filePath: item.filePath,
+        lineNumber: typeof item.lineNumber === 'number' && Number.isFinite(item.lineNumber) ? item.lineNumber : undefined,
+        suggestion: item.suggestion ?? undefined,
+        confidence: typeof item.confidence === 'number' ? Math.max(0, Math.min(1, item.confidence)) : 0.85,
+      })
+    }
+
+    // Merge static rule findings with Gemini findings without duplicates.
+    const merged: AnalyzedFinding[] = [...baseline.findings]
+    const seen = new Set(
+      merged.map((f) => `${f.filePath}:${f.lineNumber ?? ''}:${f.title.toLowerCase()}`),
+    )
+    for (const item of aiFindings) {
+      const key = `${item.filePath}:${item.lineNumber ?? ''}:${item.title.toLowerCase()}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        merged.push(item)
+      }
+    }
+
+    const counts = summarizeSeverityCounts(merged)
+    return {
+      summary: parsed.summary?.trim() || baseline.summary,
+      findings: merged,
+      totalFindings: merged.length,
+      ...counts,
+      aiProvider: `Google Gemini (${model}) + Rule Engine`,
+    }
+  } catch (error) {
+    console.warn('[ai-review] Gemini request failed; falling back to static rules:', error instanceof Error ? error.message : String(error))
+    return baseline
   }
 }

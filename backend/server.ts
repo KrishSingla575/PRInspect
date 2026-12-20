@@ -38,6 +38,8 @@ function loadEnv(): Env {
   return {
     DATABASE_URL: process.env.DATABASE_URL,
     AUTH_JWT_SECRET: process.env.AUTH_JWT_SECRET,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+    GEMINI_MODEL: process.env.GEMINI_MODEL,
     GITHUB_APP_ID: process.env.GITHUB_APP_ID,
     GITHUB_APP_CLIENT_ID: process.env.GITHUB_APP_CLIENT_ID,
     GITHUB_APP_CLIENT_SECRET: process.env.GITHUB_APP_CLIENT_SECRET,

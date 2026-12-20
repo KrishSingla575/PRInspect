@@ -282,6 +282,62 @@ export async function fetchPullRequestDiff(token: string, owner: string, repo: s
   return text
 }
 
+const SKIP_CONTEXT_PATTERN = /(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|\.min\.(?:js|css)|\.png|\.jpe?g|\.gif|\.webp|\.svg|\.ico|\.pdf|\.woff2?)$/i
+const MAX_CONTEXT_FILE_CHARS = 6_000
+
+export async function fetchFileContent(
+  token: string,
+  owner: string,
+  repo: string,
+  filePath: string,
+  ref: string,
+): Promise<string | null> {
+  const encodedPath = filePath
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/')
+  const headers = new Headers({
+    Accept: 'application/vnd.github.raw+json',
+    Authorization: `Bearer ${token}`,
+    'X-GitHub-Api-Version': API_VERSION,
+    'User-Agent': 'PRInspect',
+  })
+  const query = new URLSearchParams({ ref })
+  const response = await fetch(
+    `${GITHUB_API}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}?${query}`,
+    { headers },
+  )
+  if (!response.ok) return null
+  const text = await response.text()
+  if (!text || text.includes('\u0000')) return null
+  return text.length > MAX_CONTEXT_FILE_CHARS ? `${text.slice(0, MAX_CONTEXT_FILE_CHARS)}\n// ... [truncated]` : text
+}
+
+export async function fetchCodebaseContext(
+  token: string,
+  owner: string,
+  repo: string,
+  ref: string,
+  filePaths: string[],
+  maxFiles = 5,
+): Promise<Array<{ path: string; content: string }>> {
+  const targets = filePaths
+    .filter((path) => path && !SKIP_CONTEXT_PATTERN.test(path))
+    .slice(0, maxFiles)
+
+  const results = await Promise.all(
+    targets.map(async (path) => {
+      try {
+        const content = await fetchFileContent(token, owner, repo, path, ref)
+        return content ? { path, content } : null
+      } catch {
+        return null
+      }
+    }),
+  )
+  return results.filter((item): item is { path: string; content: string } => item !== null)
+}
+
 export async function verifyWebhookSignature(secret: string, body: string, signatureHeader: string | null): Promise<boolean> {
   if (!signatureHeader || !/^sha256=[0-9a-f]{64}$/i.test(signatureHeader)) return false
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])

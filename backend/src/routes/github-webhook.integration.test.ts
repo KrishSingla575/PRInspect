@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../types/env.js'
+import { githubRecords, stableRecordId } from '../services/github-records.service.js'
+import * as reviewRunner from '../services/review-runner.service.js'
 import githubRoutes from './github.routes.js'
 
 async function signature(secret: string, body: string): Promise<string> {
@@ -15,7 +17,10 @@ const deliveryIds = [
 ]
 
 describe('GitHub webhook delivery integration', () => {
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
 
   function environment(): Env {
     return { GITHUB_APP_WEBHOOK_SECRET: 'integration-secret' }
@@ -64,5 +69,93 @@ describe('GitHub webhook delivery integration', () => {
     expect(responses.map((response) => response.status).sort()).toEqual([200, 202])
     const bodies = await Promise.all(responses.map((response) => response.json())) as Array<{ duplicate?: boolean }>
     expect(bodies.filter((body) => body.duplicate)).toHaveLength(1)
+  })
+
+  it('auto-triggers PR sync and code review on pull_request opened webhooks', async () => {
+    const env = environment()
+    const userId = 'usr_webhook_test'
+    const records = githubRecords(env, userId)
+    await records.put('github_connections', await stableRecordId('ghc', userId), {
+      installationId: '9911',
+      accountLogin: 'krish',
+      accountType: 'User',
+      status: 'connected',
+      connectedAt: new Date().toISOString(),
+    })
+    const repoRecordId = await stableRecordId('ghr', userId, '777')
+    await records.put('repositories', repoRecordId, {
+      githubRepositoryId: '777',
+      owner: 'krish',
+      name: 'Simple_Calculator',
+      fullName: 'krish/Simple_Calculator',
+      htmlUrl: 'https://github.com/krish/Simple_Calculator',
+      defaultBranch: 'main',
+      selected: true,
+    })
+
+    const runnerSpy = vi.spyOn(reviewRunner, 'runAndPersistPullRequestReview').mockResolvedValue({
+      review: {
+        recordId: 'rev_mock',
+        createdBy: userId,
+        data: {
+          repositoryId: repoRecordId,
+          pullRequestId: 'pr_mock',
+          status: 'completed',
+          summary: 'Auto review complete',
+          totalFindings: 0,
+          criticalCount: 0,
+          highCount: 0,
+          mediumCount: 0,
+          lowCount: 0,
+        },
+      },
+      findings: [],
+    })
+
+    const body = JSON.stringify({
+      action: 'opened',
+      installation: { id: 9911 },
+      repository: { id: 777, name: 'Simple_Calculator', owner: { login: 'krish' } },
+      pull_request: {
+        id: 5001,
+        number: 12,
+        title: 'Auto review PR',
+        body: 'Testing webhook trigger',
+        state: 'open',
+        merged_at: null,
+        html_url: 'https://github.com/krish/Simple_Calculator/pull/12',
+        updated_at: new Date().toISOString(),
+        user: { login: 'krish' },
+        head: { ref: 'feature/auto', sha: 'abc123' },
+        base: { ref: 'main' },
+      },
+    })
+    const deliveryId = '81d8c70f-7796-42e6-ae22-93f18d9188a9'
+    const res = await githubRoutes.request(
+      '/webhook',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-GitHub-Event': 'pull_request',
+          'X-GitHub-Delivery': deliveryId,
+          'X-Hub-Signature-256': await signature('integration-secret', body),
+        },
+        body,
+      },
+      env,
+    )
+
+    expect(res.status).toBe(200)
+    expect(runnerSpy).toHaveBeenCalledTimes(1)
+    expect(runnerSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId,
+        prNumber: 12,
+        headRef: 'abc123',
+        owner: 'krish',
+        repo: 'Simple_Calculator',
+      }),
+    )
   })
 })

@@ -20,6 +20,7 @@ import {
 import { consumeOAuthState, createOAuthState } from '../services/github-oauth-state.service.js'
 import { findRecordsByField, githubRecords, stableRecordId, type RecordEnvelope } from '../services/github-records.service.js'
 import { claimWebhookDelivery, completeWebhookDelivery, releaseWebhookDelivery } from '../services/github-webhook-delivery.service.js'
+import { runAndPersistPullRequestReview } from '../services/review-runner.service.js'
 import type { Env } from '../types/env.js'
 
 export type GitHubConnection = {
@@ -357,11 +358,17 @@ router.post('/webhook', async (c) => {
   if (!leaseId) return c.json({ received: true, duplicate: true }, 202)
 
   let shouldRelease = true
-  let payload: { action?: string; installation?: { id?: number }; repositories_removed?: Array<{ id: number }> }
+  let payload: {
+    action?: string
+    installation?: { id?: number }
+    repositories_removed?: Array<{ id: number }>
+    repository?: { id?: number; name?: string; owner?: { login?: string } }
+    pull_request?: GitHubPullRequest & { head?: { ref?: string; sha?: string } }
+  }
   try {
     try { payload = JSON.parse(rawBody) as typeof payload } catch { return jsonError(c, 'Invalid webhook payload', 400) }
     const event = c.req.header('X-GitHub-Event')
-    if (event !== 'installation' && event !== 'installation_repositories') {
+    if (event !== 'installation' && event !== 'installation_repositories' && event !== 'pull_request') {
       if (!(await completeWebhookDelivery(c.env, deliveryId, leaseId))) return jsonError(c, 'Could not finalize GitHub webhook delivery', 503)
       shouldRelease = false
       return c.json({ received: true })
@@ -382,6 +389,32 @@ router.post('/webhook', async (c) => {
           for (const repository of repositories) {
             if (repository.createdBy === connection.createdBy) await userRecords.patch('repositories', repository.recordId, { selected: false })
           }
+        }
+      }
+      if (event === 'pull_request' && payload.pull_request && payload.repository?.id) {
+        const repositories = await userRecords.query<RepositoryData>('repositories', { githubRepositoryId: String(payload.repository.id) })
+        const selectedRepo = repositories.find((repo) => repo.createdBy === connection.createdBy && repo.data.selected)
+        if (!selectedRepo) continue
+
+        const pr = payload.pull_request
+        const prRecordId = await stableRecordId('ghp', selectedRepo.recordId, String(pr.number))
+        await userRecords.put('pull_requests', prRecordId, mapPullRequest(pr, selectedRepo.recordId))
+
+        if (payload.action === 'opened' || payload.action === 'synchronize' || payload.action === 'reopened') {
+          await runAndPersistPullRequestReview({
+            env: c.env,
+            userId: connection.createdBy,
+            signal: c.req.raw.signal,
+            installationId: connection.data.installationId,
+            repositoryRecordId: selectedRepo.recordId,
+            owner: selectedRepo.data.owner,
+            repo: selectedRepo.data.name,
+            pullRequestRecordId: prRecordId,
+            prNumber: pr.number,
+            title: pr.title,
+            description: pr.body,
+            headRef: pr.head?.sha ?? pr.head?.ref ?? selectedRepo.data.defaultBranch,
+          })
         }
       }
     }

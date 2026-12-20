@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
 export interface AuthUser {
   userId: string
@@ -196,8 +197,8 @@ export function AuthOverlay({
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+  const modal = (
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm">
       <div className="w-full max-w-sm rounded-xl border border-white/10 bg-[#10141b] p-6 text-slate-100 shadow-2xl">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold">
@@ -293,4 +294,6 @@ export function AuthOverlay({
       </div>
     </div>
   )
+
+  return typeof document !== 'undefined' ? createPortal(modal, document.body) : modal
 }

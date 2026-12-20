@@ -1,35 +1,15 @@
 import { Hono } from 'hono'
 import { requireAuth } from '../middleware/auth.middleware.js'
 import type { AuthContext } from '../middleware/auth.middleware.js'
-import { createInstallationToken, fetchPullRequestDiff } from '../services/github-app.service.js'
 import { githubRecords, stableRecordId } from '../services/github-records.service.js'
-import { analyzeDiff, type FindingCategory, type FindingSeverity } from '../services/ai-review.service.js'
+import {
+  runAndPersistPullRequestReview,
+  type FindingRecordData,
+  type ReviewRecordData,
+} from '../services/review-runner.service.js'
 import { jsonError, ownedPullRequest, type PullRequestData } from './github.routes.js'
 
-export type ReviewRecordData = {
-  repositoryId: string
-  pullRequestId: string
-  status: 'queued' | 'running' | 'completed' | 'failed'
-  summary?: string
-  totalFindings: number
-  criticalCount: number
-  highCount: number
-  mediumCount: number
-  lowCount: number
-  aiProvider?: string
-}
-
-export type FindingRecordData = {
-  reviewId: string
-  category: FindingCategory
-  severity: FindingSeverity
-  title: string
-  description: string
-  filePath: string
-  lineNumber?: number | null
-  suggestion?: string | null
-  confidence?: number
-}
+export type { FindingRecordData, ReviewRecordData }
 
 const router = new Hono<AuthContext>()
 
@@ -81,78 +61,33 @@ router.post('/pull-request/:recordId', requireAuth, async (c) => {
       return jsonError(c, 'Pull request not found or not connected', 404)
     }
 
-    let diff = ''
+    let diffOverride = ''
     try {
       const body = (await c.req.json().catch(() => null)) as { diff?: string } | null
       if (body?.diff && typeof body.diff === 'string') {
-        diff = body.diff
+        diffOverride = body.diff
       }
     } catch {
       // Body parsing optional
     }
 
-    if (!diff) {
-      const token = await createInstallationToken(c.env, owned.connection.connection.data.installationId)
-      const { owner, name } = owned.repository.data
-      const prNumber = owned.pullRequest.data.number
-
-      // Fetch pull request diff from GitHub
-      diff = await fetchPullRequestDiff(token, owner, name, prNumber)
-    }
-
-    // Run AI / rule code review analysis
-    const analysis = analyzeDiff(diff, {
+    const result = await runAndPersistPullRequestReview({
+      env: c.env,
+      userId: owned.userId,
+      signal: c.req.raw.signal,
+      installationId: owned.connection.connection.data.installationId,
+      repositoryRecordId: owned.repository.recordId,
+      owner: owned.repository.data.owner,
+      repo: owned.repository.data.name,
+      pullRequestRecordId: owned.pullRequest.recordId,
+      prNumber: owned.pullRequest.data.number,
       title: owned.pullRequest.data.title,
-      description: owned.pullRequest.data.description ?? undefined,
+      description: owned.pullRequest.data.description,
+      headRef: owned.pullRequest.data.sourceBranch,
+      diffOverride: diffOverride || undefined,
     })
 
-    const reviewId = await stableRecordId('rev', owned.pullRequest.recordId)
-
-    const reviewData: ReviewRecordData = {
-      repositoryId: owned.repository.recordId,
-      pullRequestId: owned.pullRequest.recordId,
-      status: 'completed',
-      summary: analysis.summary,
-      totalFindings: analysis.totalFindings,
-      criticalCount: analysis.criticalCount,
-      highCount: analysis.highCount,
-      mediumCount: analysis.mediumCount,
-      lowCount: analysis.lowCount,
-      aiProvider: analysis.aiProvider,
-    }
-
-    await owned.records.put('reviews', reviewId, reviewData)
-
-    // Persist all findings
-    const findings = await Promise.all(
-      analysis.findings.map(async (f, index) => {
-        const findingId = await stableRecordId('fnd', reviewId, String(index))
-        const findingData: FindingRecordData = {
-          reviewId,
-          category: f.category,
-          severity: f.severity,
-          title: f.title,
-          description: f.description,
-          filePath: f.filePath,
-          lineNumber: f.lineNumber ?? null,
-          suggestion: f.suggestion ?? null,
-          confidence: f.confidence,
-        }
-        await owned.records.put('findings', findingId, findingData)
-        return {
-          recordId: findingId,
-          createdBy: owned.userId,
-          data: findingData,
-        }
-      })
-    )
-
-    const savedReview = await owned.records.get<ReviewRecordData>('reviews', reviewId)
-
-    return c.json({
-      review: savedReview ?? { recordId: reviewId, createdBy: owned.userId, data: reviewData },
-      findings,
-    })
+    return c.json(result)
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Could not generate review'
     return jsonError(c, message, 500)
